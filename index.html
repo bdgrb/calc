@@ -1,0 +1,97 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>낙폭 진입 계산기 v3</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f7f6f2;--card:#fff;--ink:#1c2321;--sub:#5d6764;--line:#dcdad2;--acc:#0b5d57;--red:#c2412d;--soft:#eaf2f0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121816;--card:#1a2220;--ink:#e8ece9;--sub:#9aa6a2;--line:#2c3733;--acc:#5fc4b8;--red:#ff8a73;--soft:#1f2b28;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121816;--card:#1a2220;--ink:#e8ece9;--sub:#9aa6a2;--line:#2c3733;--acc:#5fc4b8;--red:#ff8a73;--soft:#1f2b28;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}h2{font-size:16px;margin:28px 0 10px}
+.sub{color:var(--sub);margin:0 0 20px}
+.ctl{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--sub)}
+select{font:inherit;font-size:15px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input{font:600 20px/1 inherit;width:120px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pre{display:flex;gap:6px}button{font:inherit;font-size:13px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}
+.now{margin-top:12px;padding:12px 16px;border-radius:10px;background:var(--soft);border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}.st b{display:block;font-size:20px;letter-spacing:-.01em}.st span{font-size:12px;color:var(--sub)}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th,td{padding:8px 10px;text-align:center;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-weight:600;position:sticky;top:0}tr:last-child td{border-bottom:0}
+.neg{color:var(--red)}.pos{color:var(--acc)}.note{font-size:12.5px;color:var(--sub);margin-top:10px}
+svg{width:100%;height:auto;display:block;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.axis{fill:var(--sub);font-size:11px}
+</style></head><body><main>
+<h1 id="ttl">낙폭 진입 계산기</h1>
+<p class="sub" id="sub"></p>
+<div class="ctl">
+<label>종목<select id="tk"></select></label>
+<label>진입 기준 (고점 대비 하락 %)<input id="thr" type="number" min="10" max="95" step="1" value="62" inputmode="numeric"></label>
+<label>관찰 기간 (거래일)<input id="hor" type="number" min="20" max="3000" step="1" value="504" inputmode="numeric"></label>
+<label>고점 기준<select id="pb"><option value="h" selected>장중 고가</option><option value="c">종가</option></select></label>
+<label>진입 방식<select id="md"><option value="l" selected>지정가 (기준 가격에 닿으면 체결)</option><option value="c">종가 (닿은 날 종가에 체결)</option></select></label>
+<div class="pre" id="pre"></div></div>
+<div class="now" id="now"></div>
+<div class="grid" id="stats"></div>
+<h2>사례별 결과</h2><div class="wrap"><table id="tb"></table></div>
+<p class="note" id="foot"></p>
+<h2>고점 대비 낙폭</h2><div id="ch"></div>
+<p class="note" id="nt"></p>
+</main><script>
+let P=[],HI=[],LO=[],O=[],T0=[],META={},CU="$";
+const TKS=[["TECL","TECL"],["TQQQ","TQQQ"],["KOSDAQ150L","코스닥150 레버리지"],["NAIL","NAIL"]],REM="지정가 방식은 저가가 기준 가격에 닿으면 그 가격에 체결된 것으로 보고, 시가가 이미 그 아래로 갭하락한 날은 시가에 체결된 것으로 봐. 일별 데이터로는 하루 안의 고가·저가 순서를 알 수 없어서, 고점을 새로 찍은 날은 진입하지 않은 것으로 처리했고, 바닥과 같은 날의 회복은 인정하지 않았어(그 다음 날부터 확인). 지정가 방식의 바닥은 장중 저가, 수익률의 최고점은 장중 고가 기준이야. 상장 직후 첫 구간은 상장 전 고점을 몰라서 낙폭이 실제보다 작게 잡혀. 사례가 몇 개 안 되니 참고 자료로만 봐줘. 과거 회복이 앞으로를 보장하지 않고, 이건 투자 권유가 아니야.";
+async function load(k){const r=await fetch(k+".json?"+Date.now());if(!r.ok)throw new Error(r.status);const j=await r.json();
+T0=j.dates.map(x=>Date.parse(x+"T00:00:00Z"));O=j.o;HI=j.h;LO=j.l;P=j.c;META=j;CU=j.ccy||"$"}
+async function go(){const k=$("tk").value;try{await load(k);render()}catch(e){$("now").textContent=k+".json 을 불러오지 못했어. 첫 자동 갱신이 끝나기 전일 수 있어.";$("stats").innerHTML="";$("tb").innerHTML="";$("ch").innerHTML=""}}
+function init(){$("tk").innerHTML=TKS.map(t=>`<option value="${t[0]}">${t[1]}</option>`).join("");const h=location.hash.slice(1);if(TKS.some(t=>t[0]===h))$("tk").value=h;
+$("tk").onchange=()=>{location.hash=$("tk").value;go()};go()}
+
+function build(){return T0}
+function calc(thr,H,pb,lim){const T=build(),n=P.length,B=pb==="h"?HI:P,Bt=lim?LO:P,Rv=lim?HI:P,pk=[],cy=[],dd=[];let m=B[0],c=1;
+for(let i=0;i<n;i++){if(i>0&&B[i]>m){m=B[i];c++}pk.push(m);cy.push(c);dd.push(P[i]/m-1)}
+const seen={},eps=[];
+for(let i=1;i<n;i++){if(seen[cy[i]])continue;let ep=null;
+if(lim){if(cy[i]!==cy[i-1])continue;const tp=pk[i-1]*(1+thr);if(LO[i]<=tp)ep=Math.min(tp,O[i])}
+else if(dd[i]<=thr)ep=P[i];
+if(ep===null)continue;seen[cy[i]]=1;const e=i;let end=e;while(end+1<n&&cy[end+1]===cy[e])end++;
+let b=e;for(let j=e;j<=end;j++)if(Bt[j]<Bt[b])b=j;
+let r=-1,q=-1;for(let j=b+1;j<n;j++){if(r<0&&Rv[j]>=ep)r=j;if(q<0&&Rv[j]>=pk[e])q=j;if(r>=0&&q>=0)break}
+let s=e;while(s>0&&cy[s-1]===cy[e])s--;
+const h=Math.min(e+H,n-1);let mx=-Infinity;for(let j=e;j<=h;j++)if(Rv[j]>mx)mx=Rv[j];
+eps.push({peakDate:T[s],peak:pk[e],e:T[e],ep,edd:ep/pk[e]-1,b:T[b],bp:Bt[b],toBottom:(T[b]-T[e])/864e5,extra:Bt[b]/ep-1,maxDD:Bt[b]/pk[e]-1,
+rec:r<0?null:T[r],recFromBottom:r<0?null:(T[r]-T[b])/864e5,recFromEntry:r<0?null:(T[r]-T[e])/864e5,pkRec:q<0?null:T[q],
+maxRet:mx/ep-1,endRet:P[h]/ep-1,open:e+H>n-1,live:end===n-1&&q<0})}
+return{T,dd,pk,eps}}
+
+const $=id=>document.getElementById(id),fd=ms=>new Date(ms).toISOString().slice(0,10),pc=(x,d=1)=>(x*100).toFixed(d)+"%",nm=x=>CU==="₩"?Math.round(x).toLocaleString("ko-KR"):(x+1e-9).toFixed(2);
+const cls=x=>x<0?"neg":"pos";
+function render(){
+const nmk=(TKS.find(t=>t[0]===$("tk").value)||TKS[0])[1];document.title=nmk+" 낙폭 진입 계산기";$("ttl").textContent=nmk+" 낙폭 진입 계산기";
+$("sub").textContent=`역대 고점 대비 정해 둔 낙폭에 처음 닿은 날 샀다면 어떻게 됐는지, ${fd(T0[0]).slice(0,4)}년 상장 이후 일별 가격으로 다시 계산해. 고점과 진입 방식은 아래에서 고를 수 있어. 자료 기준일 ${fd(T0[T0.length-1])}, 거래일마다 자동 갱신돼.`;
+$("nt").textContent=`가격은 ${META.src} 일별 시가·고가·저가·종가를 분할 보정한 값이고 배당은 반영하지 않았어. `+REM;
+let th=Math.min(95,Math.max(10,+$("thr").value||62)),H=Math.min(3000,Math.max(20,Math.round(+$("hor").value)||504));
+const pb=$("pb").value,lim=$("md").value==="l",r=calc(-th/100,H,pb,lim),n=P.length,last=n-1,E=r.eps,lv=r.pk[last]*(1-th/100);
+$("now").innerHTML=`<b>${fd(r.T[last])}</b> 종가 <b>${CU}${nm(P[last])}</b>, 고점 대비 <b class="${cls(r.dd[last])}">${pc(r.dd[last])}</b> · `+`현재 사이클 고점 ${CU}${nm(r.pk[last])} 기준으로 -${th}% 가격은 <b>${CU}${nm(lv)}</b>이야. `+(P[last]<=lv?"지금 종가는 그 아래에 있어.":"지금 종가는 그 위에 있어.");
+const av=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null,ex=E.map(e=>e.extra),tb=E.map(e=>e.toBottom),bk=E.filter(e=>e.rec).map(e=>e.recFromBottom);
+const S=[[E.length+"개","기준에 닿은 사이클"],[ex.length?pc(av(ex)):"-","평균 추가 하락(진입가 대비)"],[ex.length?pc(Math.min(...ex)):"-","최악 추가 하락"],[tb.length?Math.round(av(tb))+"일":"-","평균 진입→바닥"],[bk.length?Math.round(av(bk))+"일":"-","평균 바닥→본전 회복"],[E.filter(e=>!e.rec).length+"개","본전 미회복"]];
+$("stats").innerHTML=S.map(s=>`<div class="st"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+const hd=["번호","직전 고점일","진입일",lim?"진입가(지정가)":"진입가(종가)","진입 시 낙폭","바닥일",lim?"바닥가(장중 저가)":"바닥가(종가)","진입→바닥(일)","진입가 대비 추가 하락","고점 대비 최대 낙폭","본전 회복일","바닥→본전(일)","진입→본전(일)","직전 고점 회복일",`${H}거래일 내 최고 수익률`,`${H}거래일 후 수익률`,"비고"];
+$("tb").innerHTML="<tr>"+hd.map(h=>`<th>${h}</th>`).join("")+"</tr>"+(E.length?E.map((e,i)=>`<tr><td>${i+1}</td><td>${fd(e.peakDate)}</td><td>${fd(e.e)}</td><td>${CU}${nm(e.ep)}</td><td class="neg">${pc(e.edd)}</td><td>${fd(e.b)}</td><td>${CU}${nm(e.bp)}</td><td>${Math.round(e.toBottom)}</td><td class="${cls(e.extra)}">${pc(e.extra)}</td><td class="neg">${pc(e.maxDD)}</td><td>${e.rec?fd(e.rec):"미회복"}</td><td>${e.rec?Math.round(e.recFromBottom):"-"}</td><td>${e.rec?Math.round(e.recFromEntry):"-"}</td><td>${e.pkRec?fd(e.pkRec):"미회복"}</td><td class="pos">${pc(e.maxRet,0)}</td><td class="${cls(e.endRet)}">${pc(e.endRet,0)}</td><td>${[e.open?"관찰기간 진행중":"",e.live?"사이클 진행중":""].filter(Boolean).join(", ")}</td></tr>`).join(""):`<tr><td colspan="17">이 기준에 닿은 적이 없어.</td></tr>`);
+$("foot").textContent=E.some(e=>e.open)?"관찰기간이 아직 끝나지 않은 사례는 오늘까지의 값이야.":"";
+// chart
+const W=960,Ht=280,L=44,R=12,Tp=12,B=26,t0=r.T[0],t1=r.T[last],X=t=>L+(t-t0)/(t1-t0)*(W-L-R),Y=d=>Tp+(-d)/1*(Ht-Tp-B);
+let path="M"+r.T.map((t,i)=>X(t).toFixed(1)+" "+Y(r.dd[i]).toFixed(1)).join("L");
+let g="";for(let k=0;k<=100;k+=20)g+=`<line x1="${L}" x2="${W-R}" y1="${Y(-k/100)}" y2="${Y(-k/100)}" stroke="var(--line)"/><text class="axis" x="${L-6}" y="${Y(-k/100)+4}" text-anchor="end">${k?"-"+k+"%":"0%"}</text>`;
+const ys=new Date(t0).getUTCFullYear()+1,ye=new Date(t1).getUTCFullYear(),st=Math.max(1,Math.ceil((ye-ys+1)/8));for(let y=ys;y<=ye;y+=st){const x=X(Date.UTC(y,0,1));g+=`<text class="axis" x="${x}" y="${Ht-8}" text-anchor="middle">${y}</text>`}
+const dots=E.map(e=>`<circle cx="${X(e.e)}" cy="${Y(e.edd)}" r="4" fill="var(--red)"/>`).join("");
+$("ch").innerHTML=`<svg viewBox="0 0 ${W} ${Ht}" role="img" aria-label="고점 대비 낙폭 차트">${g}<path d="${path}" fill="none" stroke="var(--acc)" stroke-width="1.2"/><line x1="${L}" x2="${W-R}" y1="${Y(-th/100)}" y2="${Y(-th/100)}" stroke="var(--red)" stroke-dasharray="5 4"/>${dots}</svg>`;
+}
+$("pre").innerHTML=[30,50,55,62,65,70].map(v=>`<button type="button" data-v="${v}">-${v}%</button>`).join("");
+$("pre").onclick=e=>{if(e.target.dataset.v){$("thr").value=e.target.dataset.v;render()}};
+$("thr").oninput=$("hor").oninput=$("pb").onchange=$("md").onchange=render;init();
+</script></body></html>
