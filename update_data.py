@@ -4,8 +4,9 @@
 import os, json, datetime as dt, urllib.request
 
 OUT = os.path.dirname(os.path.abspath(__file__))
-US = {"TECL": "TECL", "TQQQ": "TQQQ", "NAIL": "NAIL"}                      # 파일명 -> Tiingo 티커
-KR = {"KOSDAQ150L": ("233740.KS", "KODEX 코스닥150레버리지")}                # 파일명 -> (Yahoo 티커, 이름)
+US = {k: k for k in ["TECL", "TQQQ", "NAIL", "SOXL", "TNA", "FAS", "TMF", "CURE", "LABU", "UPRO"]}                      # 파일명 -> Tiingo 티커
+KR = {"KOSDAQ150L": ("233740.KS", "KODEX 코스닥150레버리지"),
+      "KODEX200L": ("122630.KS", "KODEX 레버리지")}                # 파일명 -> (Yahoo 티커, 이름)
 
 def tiingo(sym):
     url = f"https://api.tiingo.com/tiingo/daily/{sym}/prices?startDate=1990-01-01&format=json&token={os.environ['TIINGO_KEY']}"
